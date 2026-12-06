@@ -681,7 +681,6 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     #[test]
     fn process_env_var_reads_child_environment() {
-        // spawn() returns only after the exec succeeded, so the environment is in place.
         let mut child = std::process::Command::new("sleep")
             .arg("10")
             .env("NIRI_TEST_SPAWN_TOKEN", "abc=123")
@@ -689,7 +688,18 @@ mod tests {
             .unwrap();
         let pid = child.id() as libc::pid_t;
 
-        let value = process_env_var(pid, "NIRI_TEST_SPAWN_TOKEN");
+        // spawn() returns as soon as exec has swapped in the child's new memory, but the
+        // kernel records where its environment lives a moment later in the same exec. A
+        // read in between sees an empty environment, which on a multi-core machine is the
+        // common case. A real client is long past that when it opens a window.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let value = loop {
+            let value = process_env_var(pid, "NIRI_TEST_SPAWN_TOKEN");
+            if value.is_some() || std::time::Instant::now() > deadline {
+                break value;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
         // A key that is only a prefix of another must not match it.
         let prefix = process_env_var(pid, "NIRI_TEST_SPAWN");
         let missing = process_env_var(pid, "NIRI_TEST_NOT_SET");
