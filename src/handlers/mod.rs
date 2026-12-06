@@ -85,6 +85,14 @@ use crate::utils::{output_size, send_scale_transform};
 
 pub const XDG_ACTIVATION_TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long a spawn rule waits for the spawned process to open its first window.
+///
+/// Longer than [`XDG_ACTIVATION_TOKEN_TIMEOUT`], which is about granting focus: a heavy app on a
+/// cold start can take well over ten seconds to show a window, and the rule means the same
+/// thing then. A rule only ever matches a client that carries its token in the environment,
+/// i.e. a process started from that spawn, so a long wait cannot hand it to another app.
+pub const SPAWN_RULE_TIMEOUT: Duration = Duration::from_secs(60);
+
 impl SeatHandler for State {
     type KeyboardFocus = WlSurface;
     type PointerFocus = WlSurface;

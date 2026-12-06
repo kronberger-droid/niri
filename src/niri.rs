@@ -142,7 +142,7 @@ use crate::handlers::image_copy_capture::{
     ImageCopySession,
 };
 use crate::handlers::virtual_keyboard::VirtualKeyboardKeymap;
-use crate::handlers::{configure_lock_surface, XDG_ACTIVATION_TOKEN_TIMEOUT};
+use crate::handlers::{configure_lock_surface, SPAWN_RULE_TIMEOUT, XDG_ACTIVATION_TOKEN_TIMEOUT};
 use crate::input::pick_color_grab::PickColorGrab;
 use crate::input::scroll_swipe_gesture::ScrollSwipeGesture;
 use crate::input::scroll_tracker::ScrollTracker;
@@ -2765,7 +2765,7 @@ impl Niri {
                     state
                         .niri
                         .pending_spawn_rules
-                        .retain(|_, (created, _)| created.elapsed() < XDG_ACTIVATION_TOKEN_TIMEOUT);
+                        .retain(|_, (created, _)| created.elapsed() < SPAWN_RULE_TIMEOUT);
                     TimeoutAction::ToDuration(XDG_ACTIVATION_TOKEN_TIMEOUT)
                 },
             )

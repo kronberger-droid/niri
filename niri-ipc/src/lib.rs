@@ -229,6 +229,8 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(skip))]
         rule: Option<SpawnRule>,
         /// Window rule as a KDL string, parsed client-side into `rule`.
+        ///
+        /// It applies to the first window the process opens within about a minute.
         #[serde(skip)]
         #[cfg_attr(feature = "clap", arg(long = "rule", required = false))]
         rule_str: Option<String>,
@@ -242,6 +244,8 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(skip))]
         rule: Option<SpawnRule>,
         /// Window rule as a KDL string, parsed client-side into `rule`.
+        ///
+        /// It applies to the first window the process opens within about a minute.
         #[serde(skip)]
         #[cfg_attr(feature = "clap", arg(long = "rule", required = false))]
         rule_str: Option<String>,
@@ -1446,6 +1450,8 @@ pub struct FloatingPosition {
 }
 
 /// One-shot window rule applied to the first window created by a spawned process.
+///
+/// The rule is dropped if no window shows up within about a minute.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
 pub struct SpawnRule {
