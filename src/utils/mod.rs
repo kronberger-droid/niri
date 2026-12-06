@@ -489,6 +489,73 @@ pub fn get_credentials_for_surface(surface: &WlSurface) -> Option<Credentials> {
     get_credentials_for_client(&dh, &client)
 }
 
+/// Looks up a variable in the environment of another process.
+///
+/// This is the environment the process was started with. Returns `None` when the process is
+/// gone, belongs to another user, lacks the variable, or the platform offers no way to read it.
+pub fn process_env_var(pid: libc::pid_t, key: &str) -> Option<String> {
+    let environ = read_process_environ(pid)?;
+    // NUL-separated KEY=VALUE entries.
+    environ.split(|&b| b == 0).find_map(|entry| {
+        let value = entry.strip_prefix(key.as_bytes())?.strip_prefix(b"=")?;
+        String::from_utf8(value.to_vec()).ok()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn read_process_environ(pid: libc::pid_t) -> Option<Vec<u8>> {
+    std::fs::read(format!("/proc/{pid}/environ")).ok()
+}
+
+// FreeBSD mounts no procfs by default, but hands out the same NUL-separated list through
+// sysctl.
+#[cfg(target_os = "freebsd")]
+fn read_process_environ(pid: libc::pid_t) -> Option<Vec<u8>> {
+    let mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ENV, pid];
+
+    let mut len: libc::size_t = 0;
+    // SAFETY: a null buffer asks only for the size, which the kernel writes to `len`.
+    let ret = unsafe {
+        libc::sysctl(
+            mib.as_ptr(),
+            mib.len() as libc::c_uint,
+            null_mut(),
+            &mut len,
+            std::ptr::null(),
+            0,
+        )
+    };
+    if ret != 0 {
+        return None;
+    }
+
+    let mut buf = vec![0u8; len];
+    // SAFETY: `buf` holds `len` bytes, and the kernel writes at most `len` and updates it.
+    let ret = unsafe {
+        libc::sysctl(
+            mib.as_ptr(),
+            mib.len() as libc::c_uint,
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null(),
+            0,
+        )
+    };
+    if ret != 0 {
+        return None;
+    }
+
+    buf.truncate(len);
+    Some(buf)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+fn read_process_environ(_pid: libc::pid_t) -> Option<Vec<u8>> {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    WARNED.call_once(|| warn!("reading another process's environment is unsupported here"));
+    None
+}
+
 pub fn get_credentials_for_client(dh: &DisplayHandle, client: &Client) -> Option<Credentials> {
     let data = client.get_data::<ClientState>().unwrap();
     if data.credentials_unknown {
@@ -610,6 +677,30 @@ pub fn cause_panic() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn process_env_var_reads_child_environment() {
+        // spawn() returns only after the exec succeeded, so the environment is in place.
+        let mut child = std::process::Command::new("sleep")
+            .arg("10")
+            .env("NIRI_TEST_SPAWN_TOKEN", "abc=123")
+            .spawn()
+            .unwrap();
+        let pid = child.id() as libc::pid_t;
+
+        let value = process_env_var(pid, "NIRI_TEST_SPAWN_TOKEN");
+        // A key that is only a prefix of another must not match it.
+        let prefix = process_env_var(pid, "NIRI_TEST_SPAWN");
+        let missing = process_env_var(pid, "NIRI_TEST_NOT_SET");
+
+        child.kill().unwrap();
+        child.wait().unwrap();
+
+        assert_eq!(value.as_deref(), Some("abc=123"));
+        assert_eq!(prefix, None);
+        assert_eq!(missing, None);
+    }
 
     #[test]
     fn test_clamp_preferring_top_left() {

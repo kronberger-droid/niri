@@ -1,5 +1,4 @@
 use std::cell::Cell;
-use std::fs;
 
 use calloop::Interest;
 use niri_config::PresetSize;
@@ -45,8 +44,8 @@ use crate::layout::ActivateWindow;
 use crate::niri::{CastTarget, PopupGrabState, State};
 use crate::utils::transaction::Transaction;
 use crate::utils::{
-    get_credentials_for_surface, get_monotonic_time, output_matches_name, send_scale_transform,
-    update_tiled_state, ResizeEdge,
+    get_credentials_for_surface, get_monotonic_time, output_matches_name, process_env_var,
+    send_scale_transform, update_tiled_state, ResizeEdge,
 };
 use crate::window::{InitialConfigureState, ResolvedWindowRules, Unmapped, WindowRef};
 
@@ -59,8 +58,8 @@ impl XdgShellHandler for State {
         let wl_surface = surface.wl_surface().clone();
         let mut unmapped = Unmapped::new(Window::new_wayland_window(surface));
 
-        // Try to match a pending spawn rule by reading the client's
-        // XDG_ACTIVATION_TOKEN from /proc/<pid>/environ.
+        // Try to match a pending spawn rule by the XDG_ACTIVATION_TOKEN in the
+        // client's environment.
         if !self.niri.pending_spawn_rules.is_empty() {
             if let Some(token) = activation_token_for_surface(&wl_surface) {
                 if let Some((_, rule)) = self.niri.pending_spawn_rules.remove(&token) {
@@ -1708,22 +1707,15 @@ pub fn add_mapped_toplevel_pre_commit_hook(toplevel: &ToplevelSurface) -> HookId
     })
 }
 
-/// Read the client process's `XDG_ACTIVATION_TOKEN` from `/proc/<pid>/environ`.
+/// Read the `XDG_ACTIVATION_TOKEN` that the client process was started with.
 ///
 /// This lets us match a newly-created toplevel back to the spawn action that
 /// launched it, even when the client never calls `xdg_activation_v1.activate()`.
 ///
-/// This is Linux-specific (`/proc` is required), but niri only targets Linux.
-/// We use `/proc` rather than PID-based matching because environment variables
+/// We match on the environment rather than on the PID because environment variables
 /// propagate through any number of forks/execs, so this works even when the
 /// spawned process is a wrapper script that launches the actual Wayland client.
 fn activation_token_for_surface(surface: &WlSurface) -> Option<String> {
     let creds = get_credentials_for_surface(surface)?;
-    let environ = fs::read(format!("/proc/{}/environ", creds.pid)).ok()?;
-    // environ is null-byte separated KEY=VALUE pairs.
-    environ.split(|&b| b == 0).find_map(|entry| {
-        let entry = std::str::from_utf8(entry).ok()?;
-        let (key, value) = entry.split_once('=')?;
-        (key == "XDG_ACTIVATION_TOKEN").then(|| value.to_owned())
-    })
+    process_env_var(creds.pid, "XDG_ACTIVATION_TOKEN")
 }
